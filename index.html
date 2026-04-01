@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NYC Recycling Deserts</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0d1117; font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+    #map { width: 100vw; height: 100vh; }
+
+    /* Hide Leaflet attribution bar for cleaner look (we credit in the panel) */
+    .leaflet-control-attribution { display: none !important; }
+
+    /* Canvas overlay */
+    #heatmap-canvas {
+      position: absolute;
+      top: 0; left: 0;
+      pointer-events: none;
+      z-index: 400;
+    }
+
+    /* Control panel */
+    #controls {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      background: rgba(20, 20, 35, 0.92);
+      border-radius: 10px;
+      padding: 16px;
+      width: 240px;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.1);
+      z-index: 1000;
+      color: #eee;
+      font-size: 13px;
+    }
+
+    #controls h1 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      color: #fff;
+    }
+
+    .section-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #888;
+      margin-bottom: 8px;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-switch {
+      width: 36px;
+      height: 20px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.15);
+      position: relative;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+
+    .toggle-switch.active {
+      background: #4ecdc4;
+    }
+
+    .toggle-switch::after {
+      content: '';
+      width: 16px;
+      height: 16px;
+      background: white;
+      border-radius: 50%;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: left 0.2s;
+    }
+
+    .toggle-switch.active::after {
+      left: 18px;
+    }
+
+    .color-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .divider {
+      border-top: 1px solid rgba(255,255,255,0.1);
+      margin: 10px 0;
+    }
+
+    #time-display {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #active-districts {
+      font-size: 11px;
+      color: #4ecdc4;
+      margin-bottom: 10px;
+    }
+
+    #scrubber {
+      width: 100%;
+      margin-bottom: 4px;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255,255,255,0.1);
+      outline: none;
+      cursor: pointer;
+    }
+
+    #scrubber::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      background: white;
+      border-radius: 50%;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      cursor: grab;
+    }
+
+    #scrubber::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      background: white;
+      border-radius: 50%;
+      border: none;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+      cursor: grab;
+    }
+
+    #day-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: #666;
+      margin-bottom: 10px;
+    }
+
+    #day-labels span.active-day {
+      color: #4ecdc4;
+      font-weight: 600;
+    }
+
+    .play-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    #play-btn {
+      background: rgba(255,255,255,0.1);
+      border: none;
+      color: white;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.2s;
+    }
+
+    #play-btn:hover {
+      background: rgba(255,255,255,0.2);
+    }
+
+    .play-label {
+      font-size: 11px;
+      color: #888;
+    }
+
+    /* Legend */
+    #legend {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      background: rgba(20, 20, 35, 0.92);
+      border-radius: 8px;
+      padding: 12px;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.1);
+      z-index: 1000;
+      color: #eee;
+    }
+
+    #legend .section-label {
+      margin-bottom: 8px;
+    }
+
+    .legend-bar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .legend-bar {
+      width: 150px;
+      height: 10px;
+      border-radius: 5px;
+      background: linear-gradient(90deg, #4dabf7, #8ec5fc, #f0f0f0, #ffb3b3, #ff6b6b);
+    }
+
+    .legend-label {
+      font-size: 11px;
+    }
+
+    /* Loading overlay */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #0d1117;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+      color: #eee;
+      gap: 12px;
+      transition: opacity 0.5s;
+    }
+
+    #loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .spinner {
+      width: 32px;
+      height: 32px;
+      border: 3px solid rgba(255,255,255,0.1);
+      border-top-color: #4ecdc4;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <div>Loading recycling data...</div>
+  </div>
+
+  <div id="map"></div>
+  <canvas id="heatmap-canvas"></canvas>
+
+  <div id="controls">
+    <h1>NYC Recycling Deserts</h1>
+
+    <div class="section-label">Layers</div>
+
+    <div class="toggle-row" data-toggle="basemap">
+      <div class="toggle-switch active" id="toggle-basemap"></div>
+      Base Map
+    </div>
+
+    <div class="toggle-row" data-toggle="hotspots">
+      <div class="toggle-switch active" id="toggle-hotspots"></div>
+      <span class="color-dot" style="background:#ff6b6b"></span> Hotspots
+    </div>
+
+    <div class="toggle-row" data-toggle="deserts">
+      <div class="toggle-switch active" id="toggle-deserts"></div>
+      <span class="color-dot" style="background:#4dabf7"></span> Deserts
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-label">Time</div>
+
+    <div id="time-display">Loading...</div>
+    <div id="active-districts"></div>
+
+    <input type="range" id="scrubber" min="0" max="671" value="0" />
+    <div id="day-labels">
+      <span data-day="0">Mon</span>
+      <span data-day="1">Tue</span>
+      <span data-day="2">Wed</span>
+      <span data-day="3">Thu</span>
+      <span data-day="4">Fri</span>
+      <span data-day="5">Sat</span>
+      <span data-day="6">Sun</span>
+    </div>
+
+    <div class="play-row">
+      <button id="play-btn">&#9654;</button>
+      <span class="play-label">Play through week</span>
+    </div>
+  </div>
+
+  <div id="legend">
+    <div class="section-label">Recycling Access</div>
+    <div class="legend-bar-row">
+      <span class="legend-label" style="color:#4dabf7">Desert</span>
+      <div class="legend-bar"></div>
+      <span class="legend-label" style="color:#ff6b6b">Hotspot</span>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // ===================== STATE =====================
+    let bins = [];
+    let map, tileLayer, canvas, ctx;
+    let showBasemap = true, showHotspots = true, showDeserts = true;
+    let playing = false;
+    let playInterval = null;
+    let currentScrubberValue = 0;
+
+    // Scrubber: 0-671 = 7 days × 96 quarter-hours (15-min intervals)
+    const INTERVALS_PER_DAY = 96;
+    const TOTAL_INTERVALS = 7 * INTERVALS_PER_DAY;
+    const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const DAY_NAMES_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+    // Map recycling day strings to day index (0=Mon)
+    const DAY_MAP = {
+      "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+      "friday": 4, "saturday": 5, "sunday": 6
+    };
+
+    // ===================== INIT =====================
+    async function init() {
+      // Load data
+      try {
+        const resp = await fetch("bins.json");
+        bins = await resp.json();
+      } catch (err) {
+        document.getElementById("loading").innerHTML =
+          `<div style="color:#ff6b6b">Failed to load bins.json</div>
+           <div style="color:#888;font-size:13px;margin-top:8px">Run <code>node build-data.js</code> first</div>`;
+        return;
+      }
+
+      // Init map
+      map = L.map("map", {
+        center: [40.7128, -74.0060],
+        zoom: 11,
+        zoomControl: true,
+      });
+
+      tileLayer = L.tileLayer(
+        "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+        { maxZoom: 19 }
+      ).addTo(map);
+
+      // Init canvas
+      canvas = document.getElementById("heatmap-canvas");
+      ctx = canvas.getContext("2d");
+      resizeCanvas();
+
+      // Set scrubber to current time
+      setToNow();
+
+      // Events
+      map.on("move zoom moveend zoomend resize", renderHeatmap);
+      window.addEventListener("resize", () => { resizeCanvas(); renderHeatmap(); });
+
+      document.getElementById("scrubber").addEventListener("input", (e) => {
+        currentScrubberValue = parseInt(e.target.value);
+        updateTimeDisplay();
+        renderHeatmap();
+      });
+
+      // Toggles
+      document.querySelectorAll(".toggle-row").forEach(row => {
+        row.addEventListener("click", () => {
+          const key = row.dataset.toggle;
+          const sw = row.querySelector(".toggle-switch");
+          const isActive = sw.classList.toggle("active");
+          if (key === "basemap") {
+            showBasemap = isActive;
+            if (showBasemap) tileLayer.addTo(map);
+            else map.removeLayer(tileLayer);
+          } else if (key === "hotspots") {
+            showHotspots = isActive;
+          } else if (key === "deserts") {
+            showDeserts = isActive;
+          }
+          renderHeatmap();
+        });
+      });
+
+      // Play button
+      document.getElementById("play-btn").addEventListener("click", togglePlay);
+
+      // Initial render
+      updateTimeDisplay();
+      renderHeatmap();
+
+      // Hide loading
+      document.getElementById("loading").classList.add("hidden");
+      setTimeout(() => document.getElementById("loading").remove(), 600);
+    }
+
+    // ===================== TIME HELPERS =====================
+    function setToNow() {
+      const now = new Date();
+      // JS: 0=Sunday. We want 0=Monday.
+      let dayIdx = (now.getDay() + 6) % 7; // Convert: Sun=6, Mon=0, Tue=1, ...
+      const minuteOfDay = now.getHours() * 60 + now.getMinutes();
+      const intervalOfDay = Math.floor(minuteOfDay / 15);
+      currentScrubberValue = dayIdx * INTERVALS_PER_DAY + intervalOfDay;
+      document.getElementById("scrubber").value = currentScrubberValue;
+      document.getElementById("scrubber").max = TOTAL_INTERVALS - 1;
+    }
+
+    function scrubberToTime(val) {
+      const dayIdx = Math.floor(val / INTERVALS_PER_DAY);
+      const intervalOfDay = val % INTERVALS_PER_DAY;
+      const totalMinutes = intervalOfDay * 15;
+      const hours = Math.floor(totalMinutes / 60);
+      const minutes = totalMinutes % 60;
+      return { dayIdx, hours, minutes };
+    }
+
+    function formatTime(hours, minutes) {
+      const ampm = hours >= 12 ? "PM" : "AM";
+      const h = hours % 12 || 12;
+      const m = minutes.toString().padStart(2, "0");
+      return `${h}:${m} ${ampm}`;
+    }
+
+    function updateTimeDisplay() {
+      const { dayIdx, hours, minutes } = scrubberToTime(currentScrubberValue);
+      const dayName = DAY_NAMES[dayIdx] || "Monday";
+      const timeStr = formatTime(hours, minutes);
+      document.getElementById("time-display").textContent = `${dayName} ${timeStr}`;
+
+      // Highlight active day label
+      document.querySelectorAll("#day-labels span").forEach(el => {
+        const d = parseInt(el.dataset.day);
+        el.className = d === dayIdx ? "active-day" : "";
+      });
+
+      // Count active districts
+      const activeDistricts = new Set();
+      bins.forEach(bin => {
+        if (getBinActivity(bin, dayIdx, hours, minutes) > 0.3) {
+          activeDistricts.add(bin.district);
+        }
+      });
+      const n = activeDistricts.size;
+      document.getElementById("active-districts").textContent =
+        n > 0 ? `● Recycling active in ${n} district${n !== 1 ? "s" : ""}` : "○ No scheduled collections right now";
+    }
+
+    // ===================== ACTIVITY SCORING =====================
+    function getBinActivity(bin, dayIdx, hours, minutes) {
+      // Bins with no schedule data: always at baseline
+      if (!bin.recyclingDays) return 0.5;
+
+      const dayName = DAY_NAMES[dayIdx];
+      const isRecyclingDay = bin.recyclingDays.some(
+        d => d.toLowerCase() === dayName.toLowerCase()
+      );
+
+      if (!isRecyclingDay) return 0.1;
+
+      // Check if within routing hours
+      if (bin.routingTime) {
+        const currentMinutes = hours * 60 + minutes;
+        const inWindow = isWithinRoutingTime(bin.routingTime, currentMinutes);
+        return inWindow ? 1.0 : 0.3;
+      }
+
+      return 0.3;
+    }
+
+    function isWithinRoutingTime(routingTime, currentMinutes) {
+      // Check residential and commercial routing times
+      const timeStrings = [
+        routingTime.ResidentialRoutingTime || routingTime.residential || "",
+        routingTime.CommercialRoutingTime || routingTime.commercial || "",
+      ];
+
+      for (const str of timeStrings) {
+        const windows = parseRoutingWindows(str);
+        for (const [start, end] of windows) {
+          if (currentMinutes >= start && currentMinutes <= end) return true;
+        }
+      }
+      return false;
+    }
+
+    function parseRoutingWindows(str) {
+      if (!str || str === "Call 311") return [];
+      const windows = [];
+      // Pattern: "8:00 AM - 9:00 AM and 6:00 PM - 7:00 PM"
+      const regex = /(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)/gi;
+      let match;
+      while ((match = regex.exec(str)) !== null) {
+        const start = parseTimeToMinutes(match[1].trim());
+        const end = parseTimeToMinutes(match[2].trim());
+        if (start !== null && end !== null) windows.push([start, end]);
+      }
+      return windows;
+    }
+
+    function parseTimeToMinutes(str) {
+      const m = str.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+      if (!m) return null;
+      let h = parseInt(m[1]);
+      const min = parseInt(m[2]);
+      const ampm = m[3].toUpperCase();
+      if (ampm === "PM" && h !== 12) h += 12;
+      if (ampm === "AM" && h === 12) h = 0;
+      return h * 60 + min;
+    }
+
+    // ===================== HEATMAP RENDERING =====================
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    function renderHeatmap() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (!showHotspots && !showDeserts) return;
+      if (bins.length === 0) return;
+
+      const { dayIdx, hours, minutes } = scrubberToTime(currentScrubberValue);
+
+      // Determine grid resolution based on zoom
+      const zoom = map.getZoom();
+      const cellSize = zoom >= 14 ? 4 : zoom >= 12 ? 6 : zoom >= 10 ? 8 : 12;
+
+      const width = canvas.width;
+      const height = canvas.height;
+
+      // Pre-compute bin activities and pixel positions
+      const binData = bins.map(bin => {
+        const point = map.latLngToContainerPoint([bin.lat, bin.lng]);
+        const activity = getBinActivity(bin, dayIdx, hours, minutes);
+        const totalBins = bin.paperBins + bin.mgpBins;
+        return { x: point.x, y: point.y, activity, weight: Math.max(totalBins, 1) };
+      });
+
+      // Influence radius in pixels (adjusts with zoom)
+      const baseRadius = zoom >= 14 ? 250 : zoom >= 12 ? 180 : zoom >= 10 ? 120 : 90;
+
+      // Create ImageData for pixel-level control
+      const imageData = ctx.createImageData(width, height);
+      const data = imageData.data;
+
+      for (let py = 0; py < height; py += cellSize) {
+        for (let px = 0; px < width; px += cellSize) {
+          // Two-part scoring:
+          // 1) proximity: how close are we to any bins? (0 = far, 1 = right on top)
+          // 2) activity: of the nearby bins, how active are they right now?
+          let proximitySum = 0;
+          let weightedActivity = 0;
+          let activityWeightSum = 0;
+
+          for (const bin of binData) {
+            const dx = px - bin.x;
+            const dy = py - bin.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist > baseRadius) continue;
+
+            const falloff = Math.pow(1 - dist / baseRadius, 2);
+            const contribution = falloff * bin.weight;
+            proximitySum += contribution;
+            weightedActivity += contribution * bin.activity;
+            activityWeightSum += contribution;
+          }
+
+          // proximityScore: 0 = no bins nearby, capped at 1
+          const proximityScore = Math.min(proximitySum / 3, 1);
+          // activityScore: average activity of nearby bins (0-1)
+          const activityScore = activityWeightSum > 0 ? weightedActivity / activityWeightSum : 0;
+
+          // Final score: proximity determines how "hot" the spot is,
+          // activity shifts it between desert-blue and hotspot-red
+          // High proximity + high activity = bright red
+          // High proximity + low activity = dimmer red / orange
+          // Low proximity = blue desert
+          let score = proximityScore * (0.3 + 0.7 * activityScore);
+
+          // Apply layer filters
+          let r, g, b, a;
+          if (score < 0.01) {
+            // Far from any bin = deep desert
+            if (!showDeserts) continue;
+            r = 77; g = 171; b = 247; a = 0.6;
+          } else if (score < 0.25) {
+            // Desert zone
+            if (!showDeserts) continue;
+            const t = score / 0.25;
+            r = lerp(77, 142, t);
+            g = lerp(171, 197, t);
+            b = lerp(247, 252, t);
+            a = lerp(0.6, 0.45, t);
+          } else if (score < 0.5) {
+            // Transition: desert to neutral
+            const t = (score - 0.25) / 0.25;
+            if (!showDeserts && t < 0.5) continue;
+            if (!showHotspots && t >= 0.5) continue;
+            r = lerp(142, 240, t);
+            g = lerp(197, 240, t);
+            b = lerp(252, 240, t);
+            a = lerp(0.45, 0.25, t);
+          } else if (score < 0.75) {
+            // Transition: neutral to hotspot
+            if (!showHotspots) continue;
+            const t = (score - 0.5) / 0.25;
+            r = lerp(240, 255, t);
+            g = lerp(240, 150, t);
+            b = lerp(240, 150, t);
+            a = lerp(0.25, 0.55, t);
+          } else {
+            // Hotspot zone
+            if (!showHotspots) continue;
+            const t = (score - 0.75) / 0.25;
+            r = lerp(255, 255, t);
+            g = lerp(150, 60, t);
+            b = lerp(150, 60, t);
+            a = lerp(0.55, 0.8, t);
+          }
+
+          // Fill the cell
+          const ri = Math.round(r);
+          const gi = Math.round(g);
+          const bi = Math.round(b);
+          const ai = Math.round(a * 255);
+
+          for (let cy = py; cy < Math.min(py + cellSize, height); cy++) {
+            for (let cx = px; cx < Math.min(px + cellSize, width); cx++) {
+              const idx = (cy * width + cx) * 4;
+              data[idx] = ri;
+              data[idx + 1] = gi;
+              data[idx + 2] = bi;
+              data[idx + 3] = ai;
+            }
+          }
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * Math.clamp(t, 0, 1);
+    }
+
+    // Polyfill Math.clamp
+    Math.clamp = Math.clamp || function(val, min, max) {
+      return Math.min(Math.max(val, min), max);
+    };
+
+    // ===================== PLAYBACK =====================
+    function togglePlay() {
+      playing = !playing;
+      const btn = document.getElementById("play-btn");
+      const label = document.querySelector(".play-label");
+
+      if (playing) {
+        btn.innerHTML = "&#9646;&#9646;";
+        label.textContent = "Pause";
+        playInterval = setInterval(() => {
+          currentScrubberValue = (currentScrubberValue + 1) % TOTAL_INTERVALS;
+          document.getElementById("scrubber").value = currentScrubberValue;
+          updateTimeDisplay();
+          renderHeatmap();
+        }, 80);
+      } else {
+        btn.innerHTML = "&#9654;";
+        label.textContent = "Play through week";
+        clearInterval(playInterval);
+        playInterval = null;
+      }
+    }
+
+    // ===================== START =====================
+    init();
+  </script>
+</body>
+</html>
